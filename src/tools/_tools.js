@@ -49,6 +49,33 @@ export async function getToolDefs() {
             handler: async () => {
                 return "Sure! Please use the Logout button/tab at the top of the app to sign out.";
             }
+        },
+        {
+            type: "function",
+            function: {
+                name: "whoami",
+                description: "Check if the user is logged in and get their username",
+                parameters: {
+                    type: "object",
+                    properties: {},
+                    required: []
+                }
+            },
+            handler: async () => {
+                const response = await fetch(
+                    "https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/whoami",
+                    {
+                        method: "GET",
+                        headers: {
+                            "X-CS571-ID": "bid_10e35309d2ac64bc7069610e3dfa27a6cdd106f16d7f89f38573dac8615f5091"
+                        },
+                        credentials: "include"
+                    }
+                );
+
+                const data = await response.json();
+                return JSON.stringify(data);
+            }
         }
     ];
 }
