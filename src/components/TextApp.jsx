@@ -171,18 +171,109 @@ function TextApp() {
      */
     async function handleSend(e) {
         e?.preventDefault();
-        const tools = await getToolDefs();
 
-        const input = inputRef.current.value?.trim();
-        if (!input) return;
+        const userMsg = inputRef.current.value;
 
-        setIsLoading(true);
-        addMessage({ role: Constants.Roles.User, content: input });
-        addMessage({ role: Constants.Roles.Assistant, content: "I should reply to that!" });
+        if (!userMsg.trim()) {
+            return;
+        }
 
         inputRef.current.value = "";
+        setIsLoading(true);
 
-        setIsLoading(false);
+        const toolDefs = await getToolDefs();
+
+        const currentMessages = [
+            ...messages,
+            {
+                role: Constants.Roles.User,
+                content: userMsg
+            }
+        ];
+
+        setMessages(currentMessages);
+
+        try {
+            for (let i = 0; i < 5; i++) {
+                const response = await fetch(
+                    "https://cs571api.cs.wisc.edu/rest/s26/hw11/ai/responses",
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-CS571-ID": CS571.getBadgerId()
+                        },
+                        body: JSON.stringify({
+                            messages: currentMessages,
+                            tools: toolDefs.map(t => ({
+                                type: t.type,
+                                name: t.function.name,
+                                description: t.function.description,
+                                parameters: t.function.parameters
+                            })),
+                            tool_choice: "auto"
+                        })
+                    }
+                );
+
+                const data = await response.json();
+
+                if (data.tool_calls) {
+                    for (const toolCall of data.tool_calls) {
+                        const toolDef = toolDefs.find(
+                            t => t.function.name === toolCall.name
+                        );
+
+                        currentMessages.push({
+                            type: "function_call",
+                            call_id: toolCall.call_id,
+                            name: toolCall.name,
+                            arguments: toolCall.arguments
+                        });
+
+                        let result;
+
+                        if (toolDef) {
+                            result = await toolDef.handler(toolCall.arguments, { confirmPost });
+                        } else {
+                            result = "Tool not found.";
+                        }
+
+                        currentMessages.push({
+                            type: "function_call_output",
+                            call_id: toolCall.call_id,
+                            output: result
+                        });
+                    }
+                } else if (data.msg) {
+                    currentMessages.push({
+                        role: Constants.Roles.Assistant,
+                        content: data.msg
+                    });
+
+                    setMessages([...currentMessages]);
+                    setIsLoading(false);
+                    return;
+                }
+            }
+
+            currentMessages.push({
+                role: Constants.Roles.Assistant,
+                content: "Sorry, I had trouble completing that request. Please try again."
+            });
+
+            setMessages([...currentMessages]);
+            setIsLoading(false);
+
+        } catch (err) {
+            currentMessages.push({
+                role: Constants.Roles.Assistant,
+                content: "Sorry, something went wrong while processing your request."
+            });
+
+            setMessages([...currentMessages]);
+            setIsLoading(false);
+        }
     }
 
     useEffect(() => {
@@ -215,8 +306,8 @@ function TextApp() {
                     </div>
                 </Container>
             </Navbar>
-            <TextAppMessageList messages={messages}/>
-            {isLoading ? <BeatLoader color="#36d7b7"/> : <></>}
+            <TextAppMessageList messages={messages} />
+            {isLoading ? <BeatLoader color="#36d7b7" /> : <></>}
             <div className="input-area">
                 <Form className="inline-form" onSubmit={handleSend}>
                     <Form.Control

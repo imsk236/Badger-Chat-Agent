@@ -76,6 +76,148 @@ export async function getToolDefs() {
                 const data = await response.json();
                 return JSON.stringify(data);
             }
+        },
+        {
+            type: "function",
+            function: {
+                name: "get_chatrooms",
+                description: "Get the list of available BadgerChat chatrooms",
+                parameters: {
+                    type: "object",
+                    properties: {},
+                    required: []
+                }
+            },
+            handler: async () => {
+                const response = await fetch(
+                    "https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/chatrooms",
+                    {
+                        method: "GET",
+                        headers: {
+                            "X-CS571-ID": "bid_10e35309d2ac64bc7069610e3dfa27a6cdd106f16d7f89f38573dac8615f5091"
+                        }
+                    }
+                );
+
+                const data = await response.json();
+                return JSON.stringify(data);
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "get_messages",
+                description: "Get up to 10 recent BadgerChat posts. If chatroom is provided, return posts from that chatroom; otherwise return recent posts across all chatrooms.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        chatroom: {
+                            anyOf: [
+                                { type: "string" },
+                                { type: "null" }
+                            ],
+                            description: "Optional case-sensitive chatroom name"
+                        },
+                        n: {
+                            anyOf: [
+                                { type: "integer" },
+                                { type: "null" }
+                            ],
+                            description: "Optional number of posts to return (1–10)"
+                        }
+                    },
+                    required: []
+                }
+            },
+            handler: async ({ chatroom, n } = {}) => {
+
+                const safeN = Math.min(Math.max(n || 10, 1), 10);
+
+                let url = "https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/messages";
+                const params = new URLSearchParams();
+
+                if (chatroom) {
+                    params.append("chatroom", chatroom);
+                }
+
+                if (params.toString()) {
+                    url += `?${params.toString()}`;
+                }
+
+                const response = await fetch(url, {
+                    method: "GET",
+                    headers: {
+                        "X-CS571-ID": "bid_10e35309d2ac64bc7069610e3dfa27a6cdd106f16d7f89f38573dac8615f5091"
+                    }
+                });
+
+                const data = await response.json();
+
+                if (Array.isArray(data)) {
+                    return JSON.stringify(data.slice(0, safeN));
+                }
+
+                return JSON.stringify(data);
+            }
+        },
+        {
+            type: "function",
+            function: {
+                name: "create_post",
+                description: "Create a new post in a specific chatroom after user confirmation",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        chatroom: {
+                            type: "string",
+                            description: "Case-sensitive chatroom name. Must be one of the available chatrooms."
+                        },
+                        title: {
+                            type: "string",
+                            description: "Title of the post"
+                        },
+                        content: {
+                            type: "string",
+                            description: "Body content of the post"
+                        }
+                    },
+                    required: ["chatroom", "title", "content"]
+                }
+            },
+            handler: async ({ chatroom, title, content }, { confirmPost }) => {
+                const confirmed = await confirmPost({
+                    chatroom,
+                    title,
+                    content
+                });
+
+                if (!confirmed) {
+                    return JSON.stringify({
+                        msg: "The user cancelled the post. Do not retry."
+                    });
+                }
+
+                const response = await fetch(
+                    "https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/posts",
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "X-CS571-ID": "bid_10e35309d2ac64bc7069610e3dfa27a6cdd106f16d7f89f38573dac8615f5091"
+                        },
+                        credentials: "include",
+                        body: JSON.stringify({
+                            chatroom,
+                            title,
+                            content
+                        })
+                    }
+                );
+
+                const data = await response.json();
+                return JSON.stringify(data);
+            }
         }
-    ];
+    ]
+
 }
