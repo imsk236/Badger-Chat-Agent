@@ -153,8 +153,8 @@ export async function getToolDefs() {
 
                 const data = await response.json();
 
-                if (Array.isArray(data)) {
-                    return JSON.stringify(data.slice(0, safeN));
+                if (Array.isArray(data.messages)) {
+                    data.messages = data.messages.slice(0, safeN);
                 }
 
                 return JSON.stringify(data);
@@ -184,7 +184,15 @@ export async function getToolDefs() {
                     required: ["chatroom", "title", "content"]
                 }
             },
-            handler: async ({ chatroom, title, content }, { confirmPost }) => {
+            handler: async (args = {}, { confirmPost }) => {
+                const { chatroom, title, content } = args;
+
+                if (!chatroom || !title || !content) {
+                    return JSON.stringify({
+                        msg: "Missing required fields. Ask the user for the chatroom, title, and content."
+                    });
+                }
+
                 const confirmed = await confirmPost({
                     chatroom,
                     title,
@@ -197,8 +205,11 @@ export async function getToolDefs() {
                     });
                 }
 
+                const params = new URLSearchParams();
+                params.append("chatroom", chatroom);
+
                 const response = await fetch(
-                    "https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/posts",
+                    `https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/messages?${params.toString()}`,
                     {
                         method: "POST",
                         headers: {
@@ -207,7 +218,6 @@ export async function getToolDefs() {
                         },
                         credentials: "include",
                         body: JSON.stringify({
-                            chatroom,
                             title,
                             content
                         })

@@ -160,6 +160,29 @@ function TextApp() {
         }
     }
 
+    async function syncUser() {
+        const response = await fetch(
+            "https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/whoami",
+            {
+                method: "GET",
+                headers: {
+                    "X-CS571-ID": CS571.getBadgerId()
+                },
+                credentials: "include"
+            }
+        );
+
+        const data = await response.json();
+
+        if (data.isLoggedIn) {
+            setLoggedInUser(data.user.username);
+            sessionStorage.setItem("hw11-logged-in-user", data.user.username);
+        } else {
+            setLoggedInUser(null);
+            sessionStorage.removeItem("hw11-logged-in-user");
+        }
+    }
+
     /**
      * Form submit handler for the chat input. Appends the user's message,
      * then runs the agent loop: call the model, execute any tool calls it
@@ -278,6 +301,7 @@ function TextApp() {
 
     useEffect(() => {
         handleWelcome();
+        syncUser();
     }, []);
 
     return (
