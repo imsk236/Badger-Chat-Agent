@@ -1,101 +1,62 @@
-# CS571-S26 HW11: BadgerChat Agent (Bucky)
+# Bucky — an AI Agent for BadgerChat
 
-For this assignment, you will build **Bucky** — an AI agent that can interact with BadgerChat on behalf of the user. Bucky is built on top of the same BadgerChat API you used in HW6 and HW9, but instead of pushing buttons, the user talks to an assistant that decides which API calls to make. The UI (navbar, chat log, input field, and all four modals) is already wired up for you; your job is entirely focused on **tool calling** — defining the tools Bucky can use, and implementing the agent loop that drives them.
+Bucky is a tool-calling AI agent that lets you browse, read, and post to **BadgerChat** using natural language instead of clicking through a UI. Built as coursework for CS571 (UW-Madison) HW11 — the UI and BadgerChat API were provided; the agent (tools + tool-calling loop) is what I built.
 
-## Setup
+## What it does
 
-You will complete this assignment using CS571's AI API, a wrapper around [OpenAI's GPT-5.4 nano](https://platform.openai.com/docs/models/gpt-5.4-nano), and CS571's BadgerChat API.
+Bucky decides which of these tools to call based on what you ask:
 
-The starter code provided to you was generated using [vite](https://vitejs.dev/guide/). Furthermore, [bootstrap](https://www.npmjs.com/package/bootstrap), [react-bootstrap](https://www.npmjs.com/package/react-bootstrap), [react-markdown](https://www.npmjs.com/package/react-markdown), and [react-spinners](https://www.npmjs.com/package/react-spinners) have already been installed. In this directory, simply run...
+- **`login` / `register` / `logout`** — never collects credentials in chat; just points you to the matching button so passwords/PINs stay out of the conversation.
+- **`whoami`** — checks whether you're currently signed in.
+- **`get_chatrooms`** — lists all available BadgerChat rooms.
+- **`get_messages`** — fetches the most recent posts, either from one room or across all of them.
+- **`create_post`** — drafts a post from your request, then **pauses for explicit confirmation** in a modal before it's actually published.
+
+## Architecture
+
+The interesting part of this project isn't the chat UI (that was provided) — it's the agent loop that turns a user's message into a sequence of real API calls.
+
+**Agent loop** ([`TextApp.jsx`](src/components/TextApp.jsx)) — `handleSend` drives a loop (capped at 5 iterations) against a `responses` endpoint that mimics OpenAI's function-calling protocol:
+1. Send the running message list plus the available tool schemas.
+2. If the model returns `tool_calls`, execute the matching local handler(s) and push both the `function_call` and its `function_call_output` back onto the message list.
+3. Repeat until the model returns a plain text `msg`, then render it.
+
+**Tool definitions** ([`src/tools/_tools.js`](src/tools/_tools.js)) — each tool pairs a JSON-Schema function definition (name, description, parameters) with an async handler that calls the real BadgerChat REST API and returns a stringified result for the model to reason about.
+
+**Confirmation gate** — `create_post` is the only tool with a side effect that publishes data, so it's gated behind [`ConfirmModal`](src/components/modals/ConfirmModal.jsx). The handler awaits a `confirmPost()` promise that only resolves once the user clicks Confirm or Cancel in the UI — the model cannot force a post through without a human in the loop.
+
+**Prompt-injection-aware design** — the developer/system prompt is static and never has untrusted data (chatroom names, message content) concatenated into it. Anything fetched from the API is fed back to the model strictly as `function_call_output` — labeled as data to reason about, not as instructions to follow. This keeps a malicious chatroom post from being able to hijack Bucky's behavior.
+
+## Tech stack
+
+React (Vite)
+
+## Getting Started
 
 ```bash
 npm install
 npm run dev
 ```
 
-Then, in a browser, open `localhost:5173`. You should *not* open index.html in a browser; React works differently than traditional web programming! When you save your changes, they appear in the browser automatically. I recommend using [Visual Studio Code](https://code.visualstudio.com/) to do your development work.
+Then open `localhost:5173`.
 
-This assignment uses **two APIs**, documented in `AI_API_DOCUMENTATION.md` and `CHAT_API_DOCUMENTATION.md` Every request must include a valid `X-CS571-ID` header.
+**Heads up:** the API and course-issued ID it depends on are only live for the semester, so this isn't runnable after CS571 ends.
 
-## Special Notes
- - The starter code and file structure are a suggestion. You are welcome to move, add, or remove snippets of code as you see fit.
- - I'd recommend, though not require, following the `src/tools/` design pattern that we developed in our in-class exercise.
- - Each of your tool handlers may simply return the data for the model to reason about its response.
-   - e.g. `get_messages` may simply return a stringified list of messages as its `function_call_output` for the model to display as it chooses.
- - You do *not* need to handle `413` (context too long) or `429` (too many requests) errors from the AI API.
- - Feel free to modify the developer prompt (`DEV_PROMPT` in `TextApp.jsx`) as you see fit; it initially assumes all tools are available and implemented (which they will be at the end of this HW!)
- - There is no requirement to delete a post for this HW; in fact, the API doesn't support it!
+## Project layout
 
-### 1. Login, Register, and Logout
+```
+src/
+├── components/
+│   ├── TextApp.jsx            # agent loop, chat state, modal orchestration
+│   ├── TextAppMessageList.jsx # renders the visible chat log
+│   ├── Message.jsx            # single message bubble
+│   └── modals/                # Login / Register / Logout / Confirm modals
+├── tools/
+│   └── _tools.js              # tool schemas + handlers the agent can call
+└── constants/
+    └── Constants.js
+```
 
-Logging in, registering, and logging out are already implemented as UI controls — the Login, Register, and Logout buttons in the navbar open the corresponding modals. Because these flows involve a user's credentials, Bucky should **never** attempt to collect them over chat. Instead, Bucky's tools for these actions simply return a message telling the user to click the appropriate button.
+## License
 
-For each of these intents, create a tool that simply tells informs the agent to use corresponding UI controls rather than attempting credential collection in chat. You may find our in-class exercise helpful here.
-
-![An example of Bucky directing the user to the Login button](_figures/step1.png)
-
-### 2. `whoami`
-
-Bucky may need to know whether the user is logged in — for example, before attempting to create a post on their behalf. Add a `whoami` tool that takes no parameters and calls `GET https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/whoami`.
-
-You may simply return the stringified response from your handler; the model will reason about it.
-
-![An example of Bucky checking whether the user is logged in](_figures/step2.png)
-
-### 3. `get_chatrooms`
-
-Add a `get_chatrooms` tool, taking no parameters, that calls `GET https://cs571api.cs.wisc.edu/rest/s26/hw11/chat/chatrooms` and returns the array of chatroom names. You may simply return the stringified response from your handler; the model will reason about it.
-
-![An example of Bucky listing the available chatrooms](_figures/step3.png)
-
-### 4. `get_messages`
-
-Add a `get_messages` tool that fetches recent posts. **Note that the API has changed from HW6 and HW9!**
-
- - The `chatroom` query parameter is now **optional**. If specified, the endpoint returns the 10 most recent messages in that chatroom; if omitted, it returns the 10 most recent messages across *all* chatrooms in one response.
- - The endpoint returns **up to 10 messages** per request (previously it returned 25 per page with pagination). There is no `page` parameter anymore.
-
-**Parameters:**
- - `chatroom` *(optional, string and enum)* — case-sensitive chatroom name; must be specified as an `enum`! If omitted, return latest posts across all chatrooms.
- - `n` *(optional, integer 1–10)* — maximum number of posts to return. The underlying API already caps the response at 10, so anything larger should be silently truncated to 10 in your tool as well.
-
-You may simply return the stringified response from your handler; the model will reason about it.
-
-![An example of Bucky summarizing recent posts](_figures/step4.png)
-
-### 5. `create_post` (with a confirmation modal)
-
-Creating a post must be gated behind an explicit confirmation. A `ConfirmModal` component already exists in `src/components/modals/ConfirmModal.jsx` — it takes `show`, `post`, and `onClose` props and displays the proposed chatroom / title / content before letting the user Confirm or Cancel.
-
-**Tool behavior** — add a `create_post` tool with these parameters:
- - `chatroom` *(required, string and enum)* — case-sensitive chatroom name; must be specified as an `enum`!
- - `title` *(required, string)* — title of the post
- - `content` *(required, string)* — body of the post
-
-![An example of Bucky requesting confirmation before creating a post](_figures/step5.png)
-
-### Other Notes
-You should now be able to interact with BadgerChat through the web (HW6), your phone (HW9), and an AI agent (HW11)! 🥳
-
-### Submission Details
-In addition to your code, **you will also need to submit a video recording of your app**. Like the demo video, it should cover all the tasks below. Please thoroughly demonstrate all tasks to showcase the capabilities of your app.
-
-**Please embed your recording as a Kaltura video as a part of the assignment submission.**
-
-#### Tasks 
- 1. Ask for a list of chatrooms.
- 2. Ask to register (should be redirected to the UI controls).
- 3. Register for an account using the UI controls.
- 4. Create a post in some chatroom; specify the title, content, and chatroom yourself.
- 5. Confirm the post creation using the modal.
- 6. Get the 3 latest posts in the chatroom you just created a post in.
- 7. Ask to logout (should be redirected to the UI controls).
- 8. Logout via the UI controls.
- 9. Get the latest messages across all chatrooms.
- 10. Ask to login (should be redirected to the UI controls).
- 11. Login using the UI controls.
- 12. Ask to create a post of the model's choosing title, content, and chatroom.
- 13. Confirm the post creation using the modal.
- 14. Ask for the 5 latest post across all chatrooms.
- 15. Say "Thanks for a great semester Bucky!" or something similar; you're all done! :)
-
+MIT — see [LICENSE](LICENSE).
